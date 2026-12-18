@@ -17,6 +17,11 @@ app.get('/health', (req, res) => res.json({ ok: true }))
 // Handler global de erros
 app.use((err, req, res, next) => {
   console.error('[ERROR]', err.message)
+  // Valor fora do ENUM da coluna (ex.: estoque novo que ainda não foi liberado no banco)
+  if (err.code === 'WARN_DATA_TRUNCATED' || err.errno === 1265) {
+    const coluna = /column '(\w+)'/.exec(err.message)?.[1] || 'informada'
+    return res.status(400).json({ error: `O banco não aceita esse valor na coluna "${coluna}". Se for um estoque novo, falta rodar o ALTER TABLE que libera o ENUM dessa coluna.` })
+  }
   res.status(500).json({ error: err.message || 'Erro interno do servidor.' })
 })
 

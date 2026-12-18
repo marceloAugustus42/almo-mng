@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { ArrowUpCircle, Trash2, Search, X, Plus, AlertTriangle, Edit2 } from 'lucide-react'
 import { api, getDestinos } from '../lib/api'
+import { ESTOQUES, ESTOQUE_PADRAO } from '../lib/estoques'
 import { Table, Empty, Spinner, Field, ItemCombobox, PeriodFilter, ConfirmModal, toast } from '../components/UI'
 import { useAdmin, AdminButton } from '../components/AdminContext'
 import { exportSaidasRelatorio } from '../lib/export'
@@ -15,8 +16,7 @@ function gerarPedido(saidas) {
   return base + '-' + seq
 }
 
-const ESTOQUES = ['PATRIMÔNIO','CALAMIDADE','CEGONHA SOCIAL']
-const LINHA_VAZIA = { estoque: 'PATRIMÔNIO', item_id: '', quantidade: '' }
+const LINHA_VAZIA = { estoque: ESTOQUE_PADRAO, item_id: '', quantidade: '' }
 
 export default function Saidas() {
   const { ativo: modoAdmin } = useAdmin()
@@ -39,10 +39,11 @@ export default function Saidas() {
   const [linhas, setLinhas] = useState([{ ...LINHA_VAZIA }])
   const setLinha = (idx, k, v) => setLinhas(ls => ls.map((l, i) => i === idx ? { ...l, [k]: v } : l))
 
-  const itensDoEstoque = est => itens.filter(i => (i.estoque || 'PATRIMÔNIO') === est)
+  const itensDoEstoque = est => itens.filter(i => (i.estoque || ESTOQUE_PADRAO) === est)
 
-  const getSaldo = item_id => {
-    const item = itens.find(i => i.id === item_id)
+  // saldo do item NAQUELE estoque (o mesmo item pode ter saldo em mais de um)
+  const getSaldo = (item_id, estoque) => {
+    const item = itens.find(i => i.id === item_id && (i.estoque || ESTOQUE_PADRAO) === estoque)
     return item ? Math.round(Number(item.saldo) || 0) : null
   }
 
@@ -84,13 +85,14 @@ export default function Saidas() {
 
       // Busca saldo FRESCO do servidor — valida antes de registrar
       const itensAtuais = await api.get('/itens')
-      const pedidoPorItem = {}
-      for (const l of validas) pedidoPorItem[l.item_id] = (pedidoPorItem[l.item_id] || 0) + parseInt(l.quantidade)
-      for (const [id, qtd] of Object.entries(pedidoPorItem)) {
-        const itemAtual = itensAtuais.find(i => i.id === Number(id))
+      const pedidoPorItem = {}   // total pedido de cada item em cada estoque
+      for (const l of validas) pedidoPorItem[`${l.item_id}|${l.estoque}`] = (pedidoPorItem[`${l.item_id}|${l.estoque}`] || 0) + parseInt(l.quantidade)
+      for (const [chave, qtd] of Object.entries(pedidoPorItem)) {
+        const [id, est] = chave.split('|')
+        const itemAtual = itensAtuais.find(i => i.id === Number(id) && (i.estoque || ESTOQUE_PADRAO) === est)
         const saldo     = Math.round(Number(itemAtual?.saldo) || 0)
         if (qtd > saldo) {
-          toast(`Saldo insuficiente para "${itemAtual?.nome}": disponível ${saldo}, solicitado ${qtd}.`, 'error')
+          toast(`Saldo insuficiente para "${itemAtual?.nome}" em ${est}: disponível ${saldo}, solicitado ${qtd}.`, 'error')
           return
         }
       }
@@ -99,6 +101,7 @@ export default function Saidas() {
       for (const l of validas) {
         await api.post('/saidas', {
           item_id:     l.item_id,
+          estoque:     l.estoque,
           data:        cab.data,
           pedido:      cab.pedido,
           destino:     cab.destino,
@@ -203,7 +206,7 @@ export default function Saidas() {
               <span className="col-span-2 label">Saldo</span>
             </div>
             {linhas.map((linha, idx) => {
-              const saldo = getSaldo(linha.item_id)
+              const saldo = getSaldo(linha.item_id, linha.estoque)
               const qtd   = parseInt(linha.quantidade) || 0
               const insuf = saldo !== null && qtd > saldo
               const saldoCor = saldo === null ? 'text-slate-400' : saldo <= 0 ? 'text-red-600' : saldo <= 5 ? 'text-amber-500' : 'text-emerald-600'

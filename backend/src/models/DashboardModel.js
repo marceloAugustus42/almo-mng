@@ -5,7 +5,7 @@ class DashboardModel extends BaseModel {
 
   async getKpis(mes, ano) {
     const prefix = `${ano}-${mes}`
-    const [[totItens]] = [await this.query('SELECT COUNT(*) AS v FROM vw_saldos')]
+    const [[totItens]] = [await this.query('SELECT COUNT(DISTINCT id) AS v FROM vw_saldos')]
     const [[totEnt]]   = [await this.query('SELECT COALESCE(SUM(quantidade),0) AS v FROM entradas WHERE DATE_FORMAT(data,"%Y-%m")=?', [prefix])]
     const [[totSai]]   = [await this.query('SELECT COALESCE(SUM(quantidade),0) AS v FROM saidas   WHERE DATE_FORMAT(data,"%Y-%m")=?', [prefix])]
     const [[criticos]] = [await this.query('SELECT COUNT(*) AS v FROM vw_saldos WHERE saldo>0 AND saldo<=5')]
@@ -57,25 +57,24 @@ class DashboardModel extends BaseModel {
   }
 
   async getComposicaoEstoque() {
-  return this.query(
-    `SELECT tipo,
-       SUM(saldo) AS quantidade,
-       ROUND(SUM(saldo * vlr_unit), 2) AS valor
-     FROM vw_saldos WHERE saldo > 0 GROUP BY tipo ORDER BY quantidade DESC`)
-}
+    return this.query(
+      `SELECT tipo, ROUND(SUM(saldo * vlr_unit), 2) AS valor
+       FROM vw_saldos WHERE saldo > 0 GROUP BY tipo ORDER BY valor DESC`)
+  }
 
+  // Itens com saldo e sem saída há 90+ dias, por estoque. Sem saída no estoque, conta desde que chegou nele
+  // (entrada ou transferência), para não marcar como parado o que acabou de ser movido.
   async getEstoqueParado() {
-    // Usa subquery para última saída — evita JOIN que distorce saldos
     return this.query(`
       SELECT
         v.*,
-        (SELECT MAX(s.data) FROM saidas s WHERE s.item_id = v.id) AS ultima_saida,
-        DATEDIFF(CURDATE(),
-          COALESCE(
-            (SELECT MAX(s.data) FROM saidas s WHERE s.item_id = v.id),
-            v.criado_em
-          )
-        ) AS dias_parado,
+        (SELECT MAX(s.data) FROM saidas s WHERE s.item_id = v.id AND s.estoque = v.estoque) AS ultima_saida,
+        DATEDIFF(CURDATE(), COALESCE(
+          (SELECT MAX(s.data) FROM saidas s WHERE s.item_id = v.id AND s.estoque = v.estoque),
+          (SELECT MIN(a.data) FROM (SELECT item_id, estoque, data FROM entradas
+                                    UNION ALL SELECT item_id, para_estoque, data FROM transferencias) a
+            WHERE a.item_id = v.id AND a.estoque = v.estoque),
+          v.criado_em)) AS dias_parado,
         ROUND(v.saldo * v.vlr_unit, 2) AS valor_parado
       FROM vw_saldos v
       WHERE v.saldo > 0
@@ -92,6 +91,10 @@ class DashboardModel extends BaseModel {
       (SELECT 'Saída' AS tipo, s.data, s.criado_em, i.nome AS item_nome,
               s.quantidade AS qtd, COALESCE(s.solicitante, s.destino, '—') AS solicitante
        FROM saidas s JOIN itens i ON i.id = s.item_id)
+      UNION ALL
+      (SELECT 'Transferência' AS tipo, t.data, t.criado_em, i.nome AS item_nome,
+              t.quantidade AS qtd, CONCAT(t.de_estoque, ' → ', t.para_estoque) AS solicitante
+       FROM transferencias t JOIN itens i ON i.id = t.item_id)
       ORDER BY criado_em DESC LIMIT 15`)
   }
 

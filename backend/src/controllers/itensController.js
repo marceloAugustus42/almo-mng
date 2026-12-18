@@ -11,7 +11,7 @@ const itensController = {
     if (!nome || !tipo || !unidade) return res.status(400).json({ error: 'nome, tipo e unidade são obrigatórios.' })
     const existe = await Item.findByNome(nome)
     if (existe) return res.status(409).json({ error: 'Já existe um item com esse nome.' })
-    const item = await Item.create({ nome, tipo, unidade, vlr_unit, estoque: estoque || 'PATRIMÔNIO' })
+    const item = await Item.create({ nome, tipo, unidade, vlr_unit, estoque: estoque || 'ALMOXARIFADO' })
     res.status(201).json(item)
   },
 
@@ -19,7 +19,8 @@ const itensController = {
     const item = await Item.findById(req.params.id)
     if (!item) return res.status(404).json({ error: 'Item não encontrado.' })
     const { nome, tipo, unidade, vlr_unit, estoque } = req.body
-    const atualizado = await Item.update(req.params.id, { nome, tipo, unidade, vlr_unit, estoque: estoque || 'PATRIMÔNIO' })
+    // sem `estoque` na requisição, o item permanece no estoque em que já está
+    const atualizado = await Item.update(req.params.id, { nome, tipo, unidade, vlr_unit, estoque: estoque || item.estoque })
     res.json(atualizado)
   },
 

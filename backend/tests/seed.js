@@ -202,12 +202,12 @@ async function run() {
       const qtd2  = Math.floor(Math.random() * 10) + 5   // 5–14
 
       await db.query(
-        'INSERT INTO entradas (item_id,data,nf,fornecedor,quantidade,vlr_unit,responsavel) VALUES (?,?,?,?,?,?,?)',
-        [item_id, data1, `NF-${grupo.estoque.slice(0,3)}-${String(i+1).padStart(2,'0')}A`, 'Fornecedor Padrão', qtd1, it.vlr_unit, 'Admin']
+        'INSERT INTO entradas (item_id,estoque,data,nf,fornecedor,quantidade,vlr_unit,responsavel) VALUES (?,?,?,?,?,?,?,?)',
+        [item_id, grupo.estoque, data1, `NF-${grupo.estoque.slice(0,3)}-${String(i+1).padStart(2,'0')}A`, 'Fornecedor Padrão', qtd1, it.vlr_unit, 'Admin']
       )
       await db.query(
-        'INSERT INTO entradas (item_id,data,nf,fornecedor,quantidade,vlr_unit,responsavel) VALUES (?,?,?,?,?,?,?)',
-        [item_id, data2, `NF-${grupo.estoque.slice(0,3)}-${String(i+1).padStart(2,'0')}B`, 'Fornecedor Padrão', qtd2, it.vlr_unit, 'Admin']
+        'INSERT INTO entradas (item_id,estoque,data,nf,fornecedor,quantidade,vlr_unit,responsavel) VALUES (?,?,?,?,?,?,?,?)',
+        [item_id, grupo.estoque, data2, `NF-${grupo.estoque.slice(0,3)}-${String(i+1).padStart(2,'0')}B`, 'Fornecedor Padrão', qtd2, it.vlr_unit, 'Admin']
       )
       totalEntradas += 2
       totalItens++

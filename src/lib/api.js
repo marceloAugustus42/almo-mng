@@ -31,7 +31,10 @@ async function req(method, path, body) {
       signal: AbortSignal.timeout(5000),
     })
     if (!res.ok) {
-      const msg = await res.text()
+      // o backend responde { error: "mensagem" }; repassa só a mensagem
+      const txt = await res.text()
+      let msg = txt
+      try { msg = JSON.parse(txt).error || txt } catch { /* resposta não era JSON */ }
       throw new Error(msg || `HTTP ${res.status}`)
     }
     // Backend respondeu — marca como online
@@ -128,6 +131,8 @@ function calcSaldos(db) {
 }
 
 function mockFallback(method, path, body) {
+  // Os saldos ficam no banco: sem o backend não dá para mover entre estoques. Recusa em vez de fingir que moveu.
+  if (path.startsWith('/transferencias')) return Promise.reject(new Error('Mover entre estoques exige o backend em execução.'))
   const db  = getDB()
   const clean = path.split('?')[0]
   const parts = clean.split('/').filter(Boolean)
@@ -240,12 +245,12 @@ function mockFallback(method, path, body) {
         return { nome: db.itens.find(i=>i.id===parseInt(id))?.nome||'', qtd, pct: totalConsumo>0?+((acumulado/totalConsumo)*100).toFixed(1):0 }
       })
 
-    const tipoQtdMap = {}
-saldos.forEach(s => { tipoQtdMap[s.tipo] = (tipoQtdMap[s.tipo]||0)+Number(s.saldo||0) })
-const composicaoEstoque = Object.entries(tipoQtdMap)
-  .filter(([,v])=>v>0)
-  .map(([tipo,quantidade]) => ({ tipo, quantidade, valor: 0 }))
-  .sort((a,b)=>b.quantidade-a.quantidade)
+    const tipoMap = {}
+    saldos.forEach(s => { tipoMap[s.tipo] = (tipoMap[s.tipo]||0)+(s.saldo||0)*(s.vlr_unit||0) })
+    const composicaoEstoque = Object.entries(tipoMap)
+      .filter(([,v])=>v>0)
+      .map(([tipo,valor]) => ({ tipo, valor:+valor.toFixed(2) }))
+      .sort((a,b)=>b.valor-a.valor)
 
     const hoje = new Date().toISOString().slice(0,10)
     const parado = saldos

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Plus, Trash2, Search, X, PackagePlus, Edit2 } from 'lucide-react'
 import { api } from '../lib/api'
+import { ESTOQUES, ESTOQUE_PADRAO } from '../lib/estoques'
 import { Table, Empty, Spinner, Field, ItemCombobox, PeriodFilter, ConfirmModal, toast } from '../components/UI'
 import { useAdmin, AdminButton } from '../components/AdminContext'
 
@@ -12,7 +13,7 @@ const TIPOS_KEY = 'almoxa_tipos'
 const TIPOS_PAD = ['Limpeza','Higiene','Escritório','Uniforme','Equipamento','Outros']
 const getTipos  = () => { try { const r=localStorage.getItem(TIPOS_KEY); return r?JSON.parse(r):TIPOS_PAD } catch { return TIPOS_PAD } }
 
-const LINHA_VAZIA = { estoque:'PATRIMÔNIO', item_id:'', quantidade:'', vlr_unit:'', novo:false, nome:'', tipo:'', unidade:'Unidade', novoTipo:false, tipoNovo:'' }
+const LINHA_VAZIA = { estoque:ESTOQUE_PADRAO, item_id:'', quantidade:'', vlr_unit:'', novo:false, nome:'', tipo:'', unidade:'Unidade', novoTipo:false, tipoNovo:'' }
 
 export default function Entradas() {
   const { ativo: modoAdmin } = useAdmin()
@@ -45,7 +46,8 @@ export default function Entradas() {
     if (item) setLinha(idx,'vlr_unit', item.vlr_unit||'')
   }
 
-  const itensDoEstoque = est => itens.filter(i => (i.estoque||'PATRIMÔNIO') === est)
+  // Uma entrada pode ir para qualquer estoque, então a lista tem todos os itens (um por item, não um por estoque)
+  const itensUnicos = [...new Map(itens.map(i => [i.id, i])).values()]
 
   const loadItens    = useCallback(()=>api.get('/itens').then(setItens),[])
   const loadEntradas = useCallback(()=>{
@@ -109,6 +111,7 @@ export default function Entradas() {
 
         await api.post('/entradas', {
           item_id,
+          estoque:     l.estoque,
           data:        cab.data,
           nf:          cab.nf,
           fornecedor:  cab.fornecedor,
@@ -124,8 +127,8 @@ export default function Entradas() {
       setLinhas([{ ...LINHA_VAZIA }])
       loadEntradas()
       loadItens()
-    } catch {
-      toast('Erro ao registrar entrada.','error')
+    } catch (err) {
+      toast(`Erro ao registrar entrada: ${err.message}`,'error')
     } finally {
       submitting.current = false
       setSaving(false)
@@ -212,13 +215,13 @@ export default function Entradas() {
                 <div className="grid grid-cols-12 gap-2 items-center">
                   <div className="col-span-12 sm:col-span-2">
                     <select className="input !text-xs" value={linha.estoque}
-                      onChange={e=>setLinhas(ls=>ls.map((l,i)=>i===idx?{...l,estoque:e.target.value,item_id:''}:l))}>
-                      {['PATRIMÔNIO','CALAMIDADE','CEGONHA SOCIAL'].map(op=><option key={op}>{op}</option>)}
+                      onChange={e=>setLinhas(ls=>ls.map((l,i)=>i===idx?{...l,estoque:e.target.value}:l))}>
+                      {ESTOQUES.map(op=><option key={op}>{op}</option>)}
                     </select>
                   </div>
                   <div className="col-span-12 sm:col-span-4">
                     {!linha.novo
-                      ? <ItemCombobox itens={itensDoEstoque(linha.estoque)} value={linha.item_id} onChange={v=>handleItemChange(idx,v)}/>
+                      ? <ItemCombobox itens={itensUnicos} value={linha.item_id} onChange={v=>handleItemChange(idx,v)}/>
                       : <input className="input" placeholder="Nome do novo item *" value={linha.nome}
                           onChange={e=>setLinha(idx,'nome',e.target.value)}/>
                     }

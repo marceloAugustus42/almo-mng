@@ -5,7 +5,7 @@ class ItemModel extends BaseModel {
 
   // Lista todos com saldo calculado via view
   async findAll() {
-    return this.query('SELECT * FROM vw_saldos ORDER BY nome')
+    return this.query('SELECT * FROM vw_saldos ORDER BY nome, estoque')
   }
 
   async findByNome(nome) {
@@ -13,7 +13,7 @@ class ItemModel extends BaseModel {
     return row || null
   }
 
-  async create({ nome, tipo, unidade, vlr_unit = 0, estoque = 'PATRIMÔNIO' }) {
+  async create({ nome, tipo, unidade, vlr_unit = 0, estoque = 'ALMOXARIFADO' }) {
     const result = await this.query(
       'INSERT INTO itens (nome, tipo, unidade, vlr_unit, estoque) VALUES (?, ?, ?, ?, ?)',
       [nome, tipo, unidade, vlr_unit, estoque]
@@ -21,7 +21,7 @@ class ItemModel extends BaseModel {
     return this.findById(result.insertId)
   }
 
-  async update(id, { nome, tipo, unidade, vlr_unit, estoque = 'PATRIMÔNIO' }) {
+  async update(id, { nome, tipo, unidade, vlr_unit, estoque }) {
     await this.query(
       'UPDATE itens SET nome=?, tipo=?, unidade=?, vlr_unit=?, estoque=? WHERE id=?',
       [nome, tipo, unidade, vlr_unit, estoque, id]

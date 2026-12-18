@@ -1,18 +1,17 @@
 const db    = require('../db/connection')
 const Saida = require('../models/SaidaModel')
+const { saldoNoEstoque } = require('../db/saldo')
 
 const saidasController = {
   async list(req, res) {
     const { de, ate, destino, item } = req.query
-    const rows = await Saida.findAll({ de, ate, destino, item_id: item })
-    res.json(rows)
+    res.json(await Saida.findAll({ de, ate, destino, item_id: item }))
   },
 
   async create(req, res) {
-    const { item_id, data, pedido, destino, quantidade, solicitante, responsavel, obs } = req.body
+    const { item_id, estoque, data, pedido, destino, quantidade, solicitante, responsavel, obs } = req.body
     if (!item_id || !data || !destino || !quantidade)
       return res.status(400).json({ error: 'item_id, data, destino e quantidade são obrigatórios.' })
-
     const qtd = parseInt(quantidade)
     if (isNaN(qtd) || qtd < 1)
       return res.status(400).json({ error: 'Quantidade deve ser um inteiro positivo.' })
@@ -20,37 +19,24 @@ const saidasController = {
     const conn = await db.getConnection()
     try {
       await conn.beginTransaction()
-
-      // Calcula saldo atual com LOCK — previne corrida entre requisições simultâneas
-      const [[saldoRow]] = await conn.query(`
-        SELECT
-          COALESCE((SELECT SUM(e.quantidade) FROM entradas e WHERE e.item_id = i.id), 0)
-          - COALESCE((SELECT SUM(s.quantidade) FROM saidas   s WHERE s.item_id = i.id), 0)
-          AS saldo
-        FROM itens i
-        WHERE i.id = ? AND i.ativo = 1
-        FOR UPDATE
-      `, [item_id])
-
-      if (!saldoRow) {
+      // trava o item: saídas e transferências simultâneas do mesmo item esperam a vez
+      const [[item]] = await conn.query('SELECT id, estoque FROM itens WHERE id = ? AND ativo = 1 FOR UPDATE', [item_id])
+      if (!item) {
         await conn.rollback()
         return res.status(404).json({ error: 'Item não encontrado.' })
       }
-
-      const saldo = Math.round(Number(saldoRow.saldo) || 0)
+      const origem = estoque || item.estoque
+      const saldo  = await saldoNoEstoque(conn, item_id, origem)
       if (qtd > saldo) {
         await conn.rollback()
-        return res.status(400).json({ error: `Saldo insuficiente: disponível ${saldo}, solicitado ${qtd}.` })
+        return res.status(400).json({ error: `Saldo insuficiente em ${origem}: disponível ${saldo}, solicitado ${qtd}.` })
       }
-
       const [result] = await conn.query(
-        'INSERT INTO saidas (item_id, data, pedido, destino, quantidade, solicitante, responsavel, obs) VALUES (?,?,?,?,?,?,?,?)',
-        [item_id, data, pedido||null, destino, qtd, solicitante||null, responsavel||null, obs||null]
-      )
-
+        `INSERT INTO saidas (item_id, estoque, data, pedido, destino, quantidade, solicitante, responsavel, obs)
+         VALUES (?,?,?,?,?,?,?,?,?)`,
+        [item_id, origem, data, pedido || null, destino, qtd, solicitante || null, responsavel || null, obs || null])
       await conn.commit()
-      const saida = await Saida.findById(result.insertId)
-      res.status(201).json(saida)
+      res.status(201).json(await Saida.findById(result.insertId))
     } catch (err) {
       await conn.rollback()
       throw err
@@ -60,15 +46,12 @@ const saidasController = {
   },
 
   async update(req, res) {
-    const s = await Saida.findById(req.params.id)
-    if (!s) return res.status(404).json({ error: 'Saída não encontrada.' })
-    const atualizada = await Saida.update(req.params.id, req.body)
-    res.json(atualizada)
+    if (!await Saida.findById(req.params.id)) return res.status(404).json({ error: 'Saída não encontrada.' })
+    res.json(await Saida.update(req.params.id, req.body))
   },
 
   async remove(req, res) {
-    const ok = await Saida.delete(req.params.id)
-    if (!ok) return res.status(404).json({ error: 'Saída não encontrada.' })
+    if (!await Saida.delete(req.params.id)) return res.status(404).json({ error: 'Saída não encontrada.' })
     res.json({ ok: true })
   },
 }

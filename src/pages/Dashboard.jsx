@@ -112,8 +112,8 @@ export default function Dashboard() {
             <SectionTitle color="#b45309">⚠️ Itens com Estoque Crítico ou Zerado</SectionTitle>
             <Table cols={['Item','Tipo','Unidade','Saldo','Status']}>
               {data.alertas.map(it => (
-                <tr key={it.id} className={`trow ${it.saldo<=0?'trow-danger':'trow-warn'}`}>
-                  <td className="td font-medium">{it.nome}</td>
+                <tr key={`${it.id}-${it.estoque}`} className={`trow ${it.saldo<=0?'trow-danger':'trow-warn'}`}>
+                  <td className="td font-medium">{it.nome}<span className="block text-xs font-normal text-slate-400">{it.estoque}</span></td>
                   <td className="td">{it.tipo}</td>
                   <td className="td">{it.unidade}</td>
                   <td className="td font-bold text-center">{Math.round(it.saldo)}</td>
@@ -172,15 +172,15 @@ export default function Dashboard() {
 
           {/* Composição do estoque - Donut */}
           <div className="card p-5">
-            <SectionTitle>🍩 Composição do Estoque por Tipo (Qtd)</SectionTitle>
+            <SectionTitle>🍩 Composição do Estoque por Tipo (R$)</SectionTitle>
             {!data.composicaoEstoque?.length
               ? <p className="text-slate-400 text-sm py-8 text-center">Sem valor em estoque.</p>
               : <>
                   <ResponsiveContainer width="100%" height={220}>
                     <PieChart>
                       <Pie
-                        data={data.composicaoEstoque.map(d=>({...d, quantidade: Number(d.quantidade||0)}))}
-                        dataKey="quantidade" nameKey="tipo"
+                        data={data.composicaoEstoque.map(d=>({...d, valor: Number(d.valor||0)}))}
+                        dataKey="valor" nameKey="tipo"
                         cx="50%" cy="50%" innerRadius={55} outerRadius={95}
                         labelLine={false} label={donutLabel}
                       >
@@ -188,7 +188,7 @@ export default function Dashboard() {
                           <Cell key={i} fill={DONUT_COLORS[i % DONUT_COLORS.length]} />
                         ))}
                       </Pie>
-                      <Tooltip formatter={(v, n, p) => [`${Math.round(v)} unid.`, p.payload.tipo]} />
+                      <Tooltip formatter={v => [fmtMoeda(Number(v||0)), 'Valor']} />
                       <Legend wrapperStyle={{ fontSize:11 }} />
                     </PieChart>
                   </ResponsiveContainer>
@@ -200,7 +200,7 @@ export default function Dashboard() {
                             style={{ background: DONUT_COLORS[i % DONUT_COLORS.length] }} />
                           {item.tipo}
                         </span>
-                        <span className="font-semibold text-slate-600">{Math.round(Number(item.quantidade||0))} unid.</span>
+                        <span className="font-semibold text-slate-600">{fmtMoeda(Number(item.valor||0))}</span>
                       </div>
                     ))}
                   </div>
@@ -221,8 +221,8 @@ export default function Dashboard() {
             : (
               <Table cols={['Produto','Tipo','Em Estoque','Valor Paralisado (R$)','Última Saída','Dias Parado']}>
                 {data.parado.map(it => (
-                  <tr key={it.id} className="trow">
-                    <td className="td font-medium">{it.nome}</td>
+                  <tr key={`${it.id}-${it.estoque}`} className="trow">
+                    <td className="td font-medium">{it.nome}<span className="block text-xs font-normal text-slate-400">{it.estoque}</span></td>
                     <td className="td">
                       <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">{it.tipo}</span>
                     </td>
@@ -255,8 +255,8 @@ export default function Dashboard() {
                     </td>
                     <td className="td">
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold
-                        ${m.tipo==='Entrada' ? 'bg-emerald-100 text-emerald-700' : 'bg-orange-100 text-orange-700'}`}>
-                        {m.tipo==='Entrada' ? '📥' : '📤'} {m.tipo}
+                        ${m.tipo==='Entrada' ? 'bg-emerald-100 text-emerald-700' : m.tipo==='Transferência' ? 'bg-sky-100 text-sky-700' : 'bg-orange-100 text-orange-700'}`}>
+                        {m.tipo==='Entrada' ? '📥' : m.tipo==='Transferência' ? '🔁' : '📤'} {m.tipo}
                       </span>
                     </td>
                     <td className="td font-medium">{m.item_nome}</td>

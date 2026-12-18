@@ -259,7 +259,7 @@ export default function Relatorios() {
       {/* Estatísticas gerais */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { label:'Total de Itens',     value: itens.length,                             icon:'📦' },
+          { label:'Total de Itens',     value: new Set(itens.map(i=>i.id)).size,           icon:'📦' },
           { label:'Total de Entradas',  value: entradas.length,                          icon:'📥' },
           { label:'Total de Saídas',    value: saidas.length,                            icon:'📤' },
           { label:'Valor em Estoque',   value:`R$ ${itens.reduce((s,i)=>s+(i.saldo||0)*(i.vlr_unit||0),0).toFixed(2)}`, icon:'💰' },

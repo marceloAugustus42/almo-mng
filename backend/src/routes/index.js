@@ -2,6 +2,7 @@ const router  = require('express').Router()
 const itens      = require('../controllers/itensController')
 const entradas   = require('../controllers/entradasController')
 const saidas     = require('../controllers/saidasController')
+const transferencias = require('../controllers/transferenciasController')
 const dashboard  = require('../controllers/dashboardController')
 
 // Helper para capturar erros async sem try/catch em cada rota
@@ -24,6 +25,9 @@ router.get   ('/saidas',      wrap(saidas.list))
 router.post  ('/saidas',      wrap(saidas.create))
 router.put   ('/saidas/:id',  wrap(saidas.update))
 router.delete('/saidas/:id',  wrap(saidas.remove))
+
+// Transferências entre estoques
+router.post('/transferencias', wrap(transferencias.create))
 
 // Dashboard
 router.get('/dashboard', wrap(dashboard.get))

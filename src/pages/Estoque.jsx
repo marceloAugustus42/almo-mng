@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Plus, Pencil, Trash2, Search, ChevronUp, ChevronDown } from 'lucide-react'
+import { Plus, Pencil, Trash2, Search, ChevronUp, ChevronDown, ArrowRightLeft } from 'lucide-react'
 import { api } from '../lib/api'
+import { ESTOQUES, ESTOQUE_PADRAO } from '../lib/estoques'
 import { Modal, ConfirmModal, Table, StatusBadge, Empty, Spinner, Field, toast } from '../components/UI'
 import { useAdmin, AdminButton } from '../components/AdminContext'
+import MoverEstoqueModal from '../components/MoverEstoqueModal'
 
 const SENHA_ADMIN = 'mikeobrabo'
 
@@ -56,8 +58,8 @@ function ItemModal({ open, onClose, item, onSave, tipos, setTipos, abaEstoque })
   const [ajuste, setAjuste] = useState('')
   useEffect(() => {
     setForm(item
-      ? { nome:item.nome, tipo:item.tipo, unidade:item.unidade, vlr_unit:item.vlr_unit||'', estoque:item.estoque||'PATRIMÔNIO' }
-      : { nome:'', tipo: tipos[0]||'Limpeza', unidade:'Unidade', vlr_unit:'', estoque:abaEstoque||'PATRIMÔNIO' })
+      ? { nome:item.nome, tipo:item.tipo, unidade:item.unidade, vlr_unit:item.vlr_unit||'', estoque:item.estoque||ESTOQUE_PADRAO }
+      : { nome:'', tipo: tipos[0]||'Limpeza', unidade:'Unidade', vlr_unit:'', estoque:abaEstoque||ESTOQUE_PADRAO })
     setAjuste('')
   }, [item, open])
   const set = (k,v) => setForm(f=>({...f,[k]:v}))
@@ -65,7 +67,7 @@ function ItemModal({ open, onClose, item, onSave, tipos, setTipos, abaEstoque })
     e.preventDefault()
     if (!form.nome.trim()) return
     onClose() // fecha modal ANTES do onSave para evitar re-render com modal aberto
-    await onSave({ nome:form.nome, tipo:form.tipo, unidade:form.unidade, vlr_unit:parseFloat(form.vlr_unit)||0, estoque:form.estoque||'PATRIMÔNIO', ajuste: ajuste !== '' ? parseInt(ajuste) : null })
+    await onSave({ nome:form.nome, tipo:form.tipo, unidade:form.unidade, vlr_unit:parseFloat(form.vlr_unit)||0, estoque:form.estoque||ESTOQUE_PADRAO, ajuste: ajuste !== '' ? parseInt(ajuste) : null })
     onClose()
   }
   return (
@@ -86,11 +88,15 @@ function ItemModal({ open, onClose, item, onSave, tipos, setTipos, abaEstoque })
             </select>
           </Field>
         </div>
-        <Field label="Estoque" required>
-          <select className="input" value={form.estoque||'PATRIMÔNIO'} onChange={e=>set('estoque',e.target.value)}>
-            {['PATRIMÔNIO','CALAMIDADE','CEGONHA SOCIAL'].map(op=><option key={op}>{op}</option>)}
-          </select>
-        </Field>
+        {item
+          ? <p className="text-xs text-slate-400">Estoque: <strong>{item.estoque}</strong> — para mudar de estoque, use o botão Mover.</p>
+          : (
+            <Field label="Estoque" required>
+              <select className="input" value={form.estoque||ESTOQUE_PADRAO} onChange={e=>set('estoque',e.target.value)}>
+                {ESTOQUES.map(op=><option key={op}>{op}</option>)}
+              </select>
+            </Field>
+          )}
         <Field label="Valor Unitário (R$)">
           <input type="number" step="0.01" min="0" className="input" value={form.vlr_unit}
             placeholder="0,00"
@@ -133,9 +139,8 @@ function ItemModal({ open, onClose, item, onSave, tipos, setTipos, abaEstoque })
 
 export default function Estoque() {
   const [itens, setItens]       = useState([])
-  const ESTOQUES = ['PATRIMÔNIO','CALAMIDADE','CEGONHA SOCIAL']
   const { ativo: modoAdmin, pedirSenha } = useAdmin()
-  const [abaEstoque, setAbaEstoque] = useState('PATRIMÔNIO')
+  const [abaEstoque, setAbaEstoque] = useState(ESTOQUE_PADRAO)
   const [tipos, setTipos]       = useState(getTipos)
   const [loading, setLoading]   = useState(true)
   const [busca, setBusca]       = useState('')
@@ -145,6 +150,7 @@ export default function Estoque() {
   const [modal, setModal]           = useState(false)
   const [editando, setEditando]     = useState(null)
   const [confirmDel, setConfirmDel] = useState(null)
+  const [itemParaMover, setItemParaMover] = useState(null)
 
   const load = useCallback(() => {
     setLoading(true)
@@ -154,11 +160,29 @@ export default function Estoque() {
   useEffect(()=>{ saveTipos(tipos) },[tipos])
   useEffect(()=>{ setPagina(1) },[busca, filtroTipo, ordenacao, abaEstoque])
 
+  // Move o item (ou parte dele) para outro estoque. Em caso de erro o modal continua aberto.
+  async function moverDeEstoque(dados) {
+    try {
+      const r = await api.post('/transferencias', { item_id: itemParaMover.id, de_estoque: itemParaMover.estoque, ...dados })
+      toast(`${r.quantidade} × "${itemParaMover.nome}" movido(s) para ${dados.para_estoque}.`)
+      setItemParaMover(null)
+      load()
+    } catch (err) {
+      toast(`Não foi possível mover: ${err.message}`, 'error')
+    }
+  }
+
+  // Se o servidor recusar, mostra o motivo (antes o modal fechava sem aviso)
   async function salvar(form) {
+    try { await salvarItem(form) }
+    catch (err) { toast(`Não foi possível salvar o item: ${err.message}`, 'error') }
+  }
+
+  async function salvarItem(form) {
     if (editando) {
       // Busca saldo atualizado direto da API para evitar diff incorreto
       const listaAtual = await api.get('/itens')
-      const itemAtual  = listaAtual.find(i => i.id === editando.id)
+      const itemAtual  = listaAtual.find(i => i.id === editando.id && i.estoque === editando.estoque)
       const saldoAtual = Math.round(Number(itemAtual?.saldo) || 0)
 
       // Envia apenas os campos que o backend conhece (sem ajuste)
@@ -167,7 +191,6 @@ export default function Estoque() {
         tipo:     form.tipo,
         unidade:  form.unidade,
         vlr_unit: parseFloat(form.vlr_unit) || 0,
-        estoque:  form.estoque || 'PATRIMÔNIO',
       })
 
       const ajusteVal = form.ajuste
@@ -179,6 +202,7 @@ export default function Estoque() {
           if (diff > 0) {
             await api.post('/entradas', {
               item_id:    editando.id,
+              estoque:    editando.estoque,
               data:       hoje,
               nf:         'AJUSTE',
               fornecedor: 'Ajuste Manual',
@@ -190,6 +214,7 @@ export default function Estoque() {
           } else {
             await api.post('/saidas', {
               item_id:    editando.id,
+              estoque:    editando.estoque,
               data:       hoje,
               pedido:     'AJUSTE',
               destino:    'Ajuste Manual',
@@ -228,7 +253,7 @@ export default function Estoque() {
   const saldoValor = i => (Number(i.saldo)||0) * (Number(i.vlr_unit)||0)
 
   const filtered = itens
-    .filter(i => (i.estoque || 'PATRIMÔNIO') === abaEstoque)
+    .filter(i => (i.estoque || ESTOQUE_PADRAO) === abaEstoque)
     .filter(i => !busca || i.nome.toLowerCase().includes(busca.toLowerCase()))
     .filter(i => !filtroTipo || i.tipo === filtroTipo)
     .sort((a,b) => {
@@ -267,7 +292,7 @@ export default function Estoque() {
 
       {/* Tabs de estoque */}
       <div className="flex gap-2 border-b border-slate-200">
-        {['PATRIMÔNIO','CALAMIDADE','CEGONHA SOCIAL'].map(e=>(
+        {ESTOQUES.map(e=>(
           <button key={e} onClick={()=>setAbaEstoque(e)}
             className={`px-4 py-2 text-sm font-semibold rounded-t-lg border-b-2 transition-colors ${abaEstoque===e?'border-[#07635b] text-[#07635b] bg-[#dbf1ef]':'border-transparent text-slate-500 hover:text-slate-700'}`}>
             {e}
@@ -321,6 +346,10 @@ export default function Estoque() {
                     <td className="td text-center"><StatusBadge saldo={it.saldo||0}/></td>
                     {modoAdmin && (<td className="td">
                       <div className="flex gap-1 justify-center">
+                        <button title="Mover para outro estoque" className="btn-ghost p-1"
+                          onClick={()=>setItemParaMover(it)}>
+                          <ArrowRightLeft size={14}/>
+                        </button>
                         <button title="Editar" className="btn-ghost p-1"
                           onClick={()=>{ setEditando(it); setModal(true) }}>
                           <Pencil size={14}/>
@@ -376,12 +405,13 @@ export default function Estoque() {
       )}
 
       <ItemModal open={modal} onClose={()=>setModal(false)} item={editando} onSave={salvar} tipos={tipos} abaEstoque={abaEstoque}/>
+      <MoverEstoqueModal open={!!itemParaMover} onClose={()=>setItemParaMover(null)} item={itemParaMover} onConfirm={moverDeEstoque}/>
       <AdminButton />
       <ConfirmModal
         open={!!confirmDel} onClose={()=>setConfirmDel(null)}
         onConfirm={()=>excluir(confirmDel?.id)}
         title="Remover Item"
-        message={`Remover "${confirmDel?.nome}"? O histórico será mantido.`}/>
+        message={`Remover "${confirmDel?.nome}" de TODOS os estoques? O histórico será mantido.`}/>
     </div>
   )
 }
